@@ -1,0 +1,14 @@
+{
+  "name": "gateprep-2028",
+  "version": "2.0.0",
+  "description": "GATEPrep 2028 – Complete GATE Computer Science Preparation Hub",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node tests/api.test.js",
+    "import": "node importer.js"
+  },
+  "engines": {
+    "node": ">=22.5.0"
+  }
+}

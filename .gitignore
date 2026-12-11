@@ -1,0 +1,16 @@
+# Dependencies & OS / Editor files
+node_modules/
+.DS_Store
+Thumbs.db
+*.log
+.env
+.env.*
+
+# Runtime SQLite database & WAL/SHM files (auto-created & seeded on startup)
+data/
+*.db
+*.db-wal
+*.db-shm
+
+# Runtime uploads & cached external PDFs (populated on upload or via `npm run import`)
+uploads/

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>GATEPrep 2028 · Complete GATE CS Preparation Hub</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/vendor/katex/katex.min.css">
+  <link rel="stylesheet" href="/styles.css">
+</head>
+<body>
+  <div id="shell" class="shell">
+    <aside id="sidebar" class="sidebar" aria-label="Main navigation">
+      <div class="sb-head">
+        <div class="logo">CS</div>
+        <div>
+          <div class="sb-title">GATEPrep</div>
+          <div class="sb-sub">GATE CS Learning Hub</div>
+        </div>
+        <button class="icon-btn mobile-only" onclick="toggleSidebar(false)" aria-label="Close menu">✕</button>
+      </div>
+      <div id="sb-nav" class="sb-nav"></div>
+      <div class="sb-foot" id="sb-user"></div>
+    </aside>
+    <div id="sb-backdrop" class="sb-backdrop" onclick="toggleSidebar(false)"></div>
+
+    <div class="workspace">
+      <header class="topbar">
+        <div class="row" style="gap:10px;flex:1;min-width:0">
+          <button class="icon-btn mobile-only" onclick="toggleSidebar(true)" aria-label="Open menu">☰</button>
+          <div class="search-wrap">
+            <span class="search-ico">🔍</span>
+            <input id="global-search" type="search" placeholder="Search syllabus, PYQs, papers, solutions, notes, formulas..." onkeydown="if(event.key==='Enter')runGlobalSearch()">
+            <button class="btn sm" onclick="runGlobalSearch()">Search</button>
+          </div>
+        </div>
+        <div class="row" style="gap:8px">
+          <span id="global-timer"></span>
+          <button class="icon-btn" id="theme-btn" onclick="toggleTheme()" title="Switch theme">🌓 Auto</button>
+          <span id="top-auth"></span>
+        </div>
+      </header>
+
+      <div id="legacy-banner"></div>
+      <main id="app" class="main"></main>
+    </div>
+  </div>
+
+  <div id="mdl" class="mdl" onclick="if(event.target===this)closeModal()"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="/vendor/katex/katex.min.js"></script>
+  <script src="/app.js"></script>
+  <script src="/views_study.js"></script>
+  <script src="/views_practice.js"></script>
+  <script src="/views_insights.js"></script>
+  <script src="/paper_reader.js"></script>
+  <script>bootApp();</script>
+</body>
+</html>
