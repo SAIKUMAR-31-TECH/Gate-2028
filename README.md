@@ -52,7 +52,8 @@ npm run import
 ## Deployment Notes
 
 - **Start command:** `npm start` (`node server.js`)
-- **Node version:** `>=22.5.0` (required for built-in `node:sqlite`)
+- **Node version:** `22.x` (required for built-in `node:sqlite`)
+- **Vercel Deployment (`vercel.json` + `api/index.js`):** Configured automatically for Vercel Serverless (`Node 22.x`, `bodyParser: false`, writable `/tmp` fallback for SQLite & uploads). Note that on Vercel Serverless, `/tmp` storage is ephemeral across cold starts and concurrent instances; for persistent multi-user SQLite storage across restarts, deploy on a persistent-disk host (Render, Railway, Fly.io, or VPS) with `DB_PATH` and `UPLOADS_DIR`.
 - **Environment variables (optional):**
   - `PORT` — HTTP listening port (defaults to `3000`)
   - `DB_PATH` — Custom SQLite database path (e.g., persistent disk `/var/data/gateprep.db`; defaults to `./data/gateprep.db`)

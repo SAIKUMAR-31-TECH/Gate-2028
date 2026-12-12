@@ -1,5 +1,6 @@
 const http = require('node:http');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { URL } = require('node:url');
@@ -49,6 +50,13 @@ function sendJson(res, status, payload) {
 }
 
 function readBodyBuffer(req, maxBytes) {
+  if (req.rawBody !== undefined) {
+    const raw = Buffer.isBuffer(req.rawBody) ? req.rawBody : Buffer.from(String(req.rawBody));
+    if (raw.length > maxBytes) {
+      return Promise.reject(Object.assign(new Error('Payload too large'), { status: 413 }));
+    }
+    return Promise.resolve(raw);
+  }
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
@@ -67,6 +75,17 @@ function readBodyBuffer(req, maxBytes) {
 }
 
 async function readJson(req) {
+  if (req.body !== undefined) {
+    if (Buffer.isBuffer(req.body)) {
+      if (!req.body.length) return {};
+      try { return JSON.parse(req.body.toString('utf8')); } catch { throw Object.assign(new Error('Invalid JSON payload'), { status: 400 }); }
+    }
+    if (typeof req.body === 'string') {
+      if (!req.body) return {};
+      try { return JSON.parse(req.body); } catch { throw Object.assign(new Error('Invalid JSON payload'), { status: 400 }); }
+    }
+    if (typeof req.body === 'object' && req.body !== null) return req.body;
+  }
   const buf = await readBodyBuffer(req, MAX_JSON_BYTES);
   if (!buf.length) return {};
   try {
@@ -360,12 +379,29 @@ function attachFormulaSolvedQuestions(db, formulas, subjectId) {
   });
 }
 
+function resolveWritableUploadsDir(customDir) {
+  if (customDir) return customDir;
+  if (process.env.UPLOADS_DIR) return process.env.UPLOADS_DIR;
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NOW_REGION) {
+    return path.join(os.tmpdir(), 'gateprep-2028', 'uploads');
+  }
+  const localDir = path.join(__dirname, 'uploads');
+  try {
+    fs.mkdirSync(localDir, { recursive: true });
+    fs.accessSync(localDir, fs.constants.W_OK);
+    return localDir;
+  } catch {
+    return path.join(os.tmpdir(), 'gateprep-2028', 'uploads');
+  }
+}
+
 function createApp(options = {}) {
   const db = openDatabase(options.dbPath);
   seedDatabase(db);
 
-  const publicDir = options.publicDir || path.join(__dirname, 'public');
-  const uploadsDir = options.uploadsDir || process.env.UPLOADS_DIR || path.join(__dirname, 'uploads');
+  const candidatePublic = options.publicDir || path.join(__dirname, 'public');
+  const publicDir = fs.existsSync(candidatePublic) ? candidatePublic : path.join(process.cwd(), 'public');
+  const uploadsDir = resolveWritableUploadsDir(options.uploadsDir);
   fs.mkdirSync(uploadsDir, { recursive: true });
 
   function requireUser(req, res) {
@@ -454,7 +490,7 @@ function createApp(options = {}) {
     fs.createReadStream(filePath).pipe(res);
   }
 
-  const server = http.createServer(async (req, res) => {
+  const requestHandler = async (req, res) => {
     try {
       const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
       const pathname = decodeURIComponent(urlObj.pathname);
@@ -3740,17 +3776,32 @@ function createApp(options = {}) {
       const status = err.status || 500;
       sendJson(res, status, { error: err.message || 'Internal server error' });
     }
-  });
+  };
 
-  return { server, db };
+  const server = http.createServer(requestHandler);
+  return { server, db, requestHandler };
 }
+
+let _sharedApp = null;
+function getSharedApp() {
+  if (!_sharedApp) {
+    _sharedApp = createApp();
+  }
+  return _sharedApp;
+}
+
+function vercelHandler(req, res) {
+  return getSharedApp().requestHandler(req, res);
+}
+vercelHandler.createApp = createApp;
+vercelHandler.config = { api: { bodyParser: false } };
 
 if (require.main === module) {
   const port = Number(process.env.PORT || 3000);
-  const { server } = createApp();
+  const { server } = getSharedApp();
   server.listen(port, () => {
     console.log(`GATEPrep 2028 running at http://localhost:${port}`);
   });
 }
 
-module.exports = { createApp };
+module.exports = vercelHandler;

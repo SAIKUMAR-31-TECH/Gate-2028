@@ -1,12 +1,29 @@
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 
+function resolveWritableDbPath(dbPath) {
+  if (dbPath) return dbPath;
+  if (process.env.DB_PATH) return process.env.DB_PATH;
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NOW_REGION) {
+    return path.join(os.tmpdir(), 'gateprep-2028', 'gateprep.db');
+  }
+  const localDir = path.join(__dirname, 'data');
+  try {
+    fs.mkdirSync(localDir, { recursive: true });
+    fs.accessSync(localDir, fs.constants.W_OK);
+    return path.join(localDir, 'gateprep.db');
+  } catch {
+    return path.join(os.tmpdir(), 'gateprep-2028', 'gateprep.db');
+  }
+}
+
 function openDatabase(dbPath) {
-  const resolved = dbPath || process.env.DB_PATH || path.join(__dirname, 'data', 'gateprep.db');
+  const resolved = resolveWritableDbPath(dbPath);
   fs.mkdirSync(path.dirname(resolved), { recursive: true });
   const db = new DatabaseSync(resolved);
-  db.exec('PRAGMA journal_mode = WAL;');
+  try { db.exec('PRAGMA journal_mode = WAL;'); } catch {}
   db.exec('PRAGMA foreign_keys = ON;');
   initSchema(db);
   return db;

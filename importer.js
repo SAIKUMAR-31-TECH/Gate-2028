@@ -1,4 +1,5 @@
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
@@ -199,7 +200,10 @@ function buildTaxonomyMatcher(db) {
 async function runFullImport(options = {}) {
   const db = options.db || openDatabase(options.dbPath);
   seedDatabase(db);
-  const uploadsDir = options.uploadsDir || process.env.UPLOADS_DIR || path.join(__dirname, 'uploads');
+  const defaultUploads = (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NOW_REGION)
+    ? path.join(os.tmpdir(), 'gateprep-2028', 'uploads')
+    : path.join(__dirname, 'uploads');
+  const uploadsDir = options.uploadsDir || process.env.UPLOADS_DIR || defaultUploads;
   const papersDir = path.join(uploadsDir, 'papers');
   fs.mkdirSync(papersDir, { recursive: true });
 
