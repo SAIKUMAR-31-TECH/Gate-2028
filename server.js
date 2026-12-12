@@ -492,7 +492,23 @@ function createApp(options = {}) {
 
   const requestHandler = async (req, res) => {
     try {
-      const urlObj = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+      const hostBase = `http://${req.headers.host || 'localhost'}`;
+      const rawInitUrl = (req.originalUrl && !req.originalUrl.startsWith('/api/index.js'))
+        ? req.originalUrl
+        : (req.url || '/');
+      let urlObj = new URL(rawInitUrl, hostBase);
+      if (urlObj.searchParams.has('__vercel_path')) {
+        const origSeg = urlObj.searchParams.get('__vercel_path') || '';
+        urlObj.searchParams.delete('__vercel_path');
+        const cleanPath = '/' + origSeg.replace(/^\/+/, '');
+        const cleanSearch = urlObj.searchParams.toString();
+        urlObj = new URL(cleanPath + (cleanSearch ? `?${cleanSearch}` : ''), hostBase);
+      } else if (urlObj.pathname === '/api/index.js') {
+        const hdrPath = req.headers['x-invoke-path'] || req.headers['x-vercel-original-path'] || req.headers['x-matched-path'];
+        if (hdrPath && typeof hdrPath === 'string' && !hdrPath.startsWith('/api/index.js')) {
+          urlObj = new URL((hdrPath.startsWith('/') ? hdrPath : '/' + hdrPath) + urlObj.search, hostBase);
+        }
+      }
       const pathname = decodeURIComponent(urlObj.pathname);
       const method = req.method.toUpperCase();
 

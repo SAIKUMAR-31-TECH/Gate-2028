@@ -702,10 +702,20 @@ async function bootApp() {
     const me = await api('/api/auth/me');
     APP.user = me.user;
   } catch { APP.user = null; }
-  await loadSyllabus();
+  renderSidebar();
+  let bootError = null;
+  try {
+    await loadSyllabus();
+  } catch (err) {
+    bootError = err;
+  }
   renderSidebar();
   checkLegacyBanner();
   renderGlobalTimer();
+  if (bootError) {
+    $('#app').innerHTML = `<div class="card"><h2 class="bad">Could not connect to GATEPrep 2028 API</h2><div class="mu" style="margin:6px 0 12px">${esc(bootError.message || 'Unknown startup error')}</div><button class="btn sm" onclick="bootApp()">Retry Connection</button></div>`;
+    return;
+  }
   const initSt = parseLocationToState(window.location.pathname);
   APP.selectedSubjectId = initSt.subjectId ?? null;
   if (initSt.topicId) APP.selectedTopicId = initSt.topicId;
