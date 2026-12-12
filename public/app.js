@@ -235,11 +235,16 @@ const APP = {
 
 async function api(url, opts = {}) {
   const headers = opts.headers ? { ...opts.headers } : {};
+  const savedTok = typeof localStorage !== 'undefined' ? localStorage.getItem('gate26_token') : null;
+  if (savedTok && !headers.Authorization) {
+    headers.Authorization = `Bearer ${savedTok}`;
+  }
   if (opts.body && !(opts.body instanceof FormData) && !headers['Content-Type']) {
     headers['Content-Type'] = 'application/json';
   }
   const res = await fetch(url, {
     ...opts,
+    credentials: 'same-origin',
     headers,
     body: opts.body && !(opts.body instanceof FormData) && typeof opts.body !== 'string'
       ? JSON.stringify(opts.body)
@@ -247,6 +252,11 @@ async function api(url, opts = {}) {
   });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
+    if (res.status === 401 && !url.includes('/api/auth/login') && !url.includes('/api/auth/register') && APP.user) {
+      APP.user = null;
+      if (typeof localStorage !== 'undefined') localStorage.removeItem('gate26_token');
+      renderSidebar();
+    }
     throw new Error(data.error || `Request failed (${res.status})`);
   }
   return data;
@@ -423,52 +433,108 @@ function startFocusTimer(mins, label = 'Study') {
 }
 
 /* Auth Modal */
+function toggleAuthPassVisibility() {
+  const inp = $('#auth-pass');
+  const btn = $('#auth-pass-toggle');
+  if (!inp) return;
+  const show = inp.type === 'password';
+  inp.type = show ? 'text' : 'password';
+  if (btn) btn.textContent = show ? 'Hide' : 'Show';
+}
+
 function showAuthModal(mode = 'login') {
   openModal(`
-    <div class="between" style="margin-bottom:10px">
-      <h2 style="margin:0">${mode === 'login' ? 'Sign In to GATEPrep 2028' : 'Create Student Account'}</h2>
+    <div class="between" style="margin-bottom:8px">
+      <div>
+        <h2 style="margin:0">${mode === 'login' ? 'Sign In to GATEPrep 2028' : 'Create Your Student Account'}</h2>
+        <div class="mu" style="font-size:13px;margin-top:2px">${mode === 'login'
+          ? 'Sign in with your username or email to restore your study plan, notes & test history.'
+          : 'Register to track syllabus progress, save personal notes, bookmarks & timed mock attempts.'}</div>
+      </div>
       <button class="btn g sm" onclick="closeModal()">✕</button>
     </div>
-    <div class="seg">
-      <button class="${mode === 'login' ? 'on' : ''}" onclick="showAuthModal('login')">Sign In</button>
-      <button class="${mode === 'register' ? 'on' : ''}" onclick="showAuthModal('register')">Register</button>
+    <div class="seg" style="margin-bottom:14px">
+      <button type="button" class="${mode === 'login' ? 'on' : ''}" onclick="showAuthModal('login')">Sign In</button>
+      <button type="button" class="${mode === 'register' ? 'on' : ''}" onclick="showAuthModal('register')">Register New Account</button>
     </div>
     <form onsubmit="submitAuth(event,'${mode}')">
       ${mode === 'register' ? `
-        <label class="mu">Full Name<input id="auth-name" required style="width:100%;margin-top:3px" placeholder="Your name"></label>
-        <label class="mu">Username<input id="auth-user" required minlength="3" style="width:100%;margin-top:3px" placeholder="e.g. rahul_cs28"></label>
-        <label class="mu">Email<input id="auth-email" type="email" required style="width:100%;margin-top:3px" placeholder="you@example.com"></label>
+        <label class="mu" style="display:block;margin-bottom:10px">Full Name
+          <input id="auth-name" required style="width:100%;margin-top:4px" placeholder="e.g. Sai Kumar" autocomplete="name">
+        </label>
+        <label class="mu" style="display:block;margin-bottom:10px">Username (min 3 chars: letters, numbers, _, ., -)
+          <input id="auth-user" required minlength="3" pattern="[A-Za-z0-9_.-]+" style="width:100%;margin-top:4px" placeholder="e.g. saikumar_cs28" autocomplete="username">
+        </label>
+        <label class="mu" style="display:block;margin-bottom:10px">Email Address
+          <input id="auth-email" type="email" required style="width:100%;margin-top:4px" placeholder="you@example.com" autocomplete="email">
+        </label>
       ` : `
-        <label class="mu">Username or Email<input id="auth-login" required style="width:100%;margin-top:3px" placeholder="Username or email"></label>
+        <label class="mu" style="display:block;margin-bottom:10px">Username or Email
+          <input id="auth-login" required style="width:100%;margin-top:4px" placeholder="Enter your username or email" autocomplete="username">
+        </label>
       `}
-      <label class="mu">Password<input id="auth-pass" type="password" required minlength="6" style="width:100%;margin-top:3px" placeholder="Minimum 6 characters"></label>
-      <div id="auth-err" class="bad" style="font-size:13px;margin:6px 0"></div>
-      <button class="btn" type="submit" style="width:100%;margin-top:8px">${mode === 'login' ? 'Sign In' : 'Create Account'}</button>
+      <label class="mu" style="display:block;margin-bottom:10px">Password (minimum 6 characters)
+        <div class="row" style="gap:6px;margin-top:4px;flex-wrap:nowrap">
+          <input id="auth-pass" type="password" required minlength="6" style="flex:1" placeholder="Enter password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}">
+          <button id="auth-pass-toggle" type="button" class="btn g sm" onclick="toggleAuthPassVisibility()">Show</button>
+        </div>
+      </label>
+      <div id="auth-err" class="bad" style="font-size:13px;margin:8px 0;line-height:1.5"></div>
+      <button id="auth-submit-btn" class="btn" type="submit" style="width:100%;margin-top:6px">${mode === 'login' ? 'Sign In →' : 'Create Account & Sign In →'}</button>
     </form>
+    <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--bd)">
+      <div class="between" style="gap:10px">
+        <span class="mu" style="font-size:12.5px">Want to start preparing right away without creating an account?</span>
+        <button type="button" class="btn g sm" onclick="loginDemoStudent()">Quick Demo Sign In</button>
+      </div>
+    </div>
   `);
+}
+
+async function loginDemoStudent() {
+  const errEl = $('#auth-err');
+  if (errEl) errEl.textContent = '';
+  try {
+    const data = await api('/api/auth/demo', { method: 'POST' });
+    if (data.token && typeof localStorage !== 'undefined') localStorage.setItem('gate26_token', data.token);
+    APP.user = data.user;
+    closeModal();
+    await loadSyllabus();
+    checkLegacyBanner();
+    renderSidebar();
+    navigate(APP.route);
+    toast(`Signed in as ${APP.user.full_name || APP.user.username}!`);
+  } catch (err) {
+    if (errEl) errEl.textContent = err.message;
+  }
 }
 
 async function submitAuth(e, mode) {
   e.preventDefault();
   const errEl = $('#auth-err');
+  const btn = $('#auth-submit-btn');
   errEl.textContent = '';
+  if (btn) btn.disabled = true;
   try {
     let data;
     if (mode === 'register') {
       data = await api('/api/auth/register', {
         method: 'POST',
         body: {
-          full_name: $('#auth-name').value,
-          username: $('#auth-user').value,
-          email: $('#auth-email').value,
+          full_name: $('#auth-name').value.trim(),
+          username: $('#auth-user').value.trim(),
+          email: $('#auth-email').value.trim(),
           password: $('#auth-pass').value
         }
       });
     } else {
       data = await api('/api/auth/login', {
         method: 'POST',
-        body: { login: $('#auth-login').value, password: $('#auth-pass').value }
+        body: { login: $('#auth-login').value.trim(), password: $('#auth-pass').value }
       });
+    }
+    if (data.token && typeof localStorage !== 'undefined') {
+      localStorage.setItem('gate26_token', data.token);
     }
     APP.user = data.user;
     closeModal();
@@ -479,11 +545,14 @@ async function submitAuth(e, mode) {
     toast(`Welcome, ${APP.user.full_name || APP.user.username}!`);
   } catch (err) {
     errEl.textContent = err.message;
+  } finally {
+    if (btn) btn.disabled = false;
   }
 }
 
 async function logoutUser() {
-  await api('/api/auth/logout', { method: 'POST' });
+  try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
+  if (typeof localStorage !== 'undefined') localStorage.removeItem('gate26_token');
   APP.user = null;
   APP.plannerCache = null;
   renderSidebar();

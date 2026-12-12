@@ -29,12 +29,16 @@ async function renderDashboard() {
   let planner = { schedule: [90, 60, 30, 45, 15], day_completions: {}, sessions: [] };
   let analytics = null, revData = null;
   if (APP.user) {
-    [planner, analytics, revData] = await Promise.all([
-      api('/api/planner'),
-      api('/api/analytics'),
-      api('/api/revision')
-    ]);
-    APP.plannerCache = planner;
+    try {
+      [planner, analytics, revData] = await Promise.all([
+        api('/api/planner'),
+        api('/api/analytics'),
+        api('/api/revision')
+      ]);
+      APP.plannerCache = planner;
+    } catch {
+      planner = { schedule: [90, 60, 30, 45, 15], day_completions: {}, sessions: [] };
+    }
   }
 
   const todaySession = (planner.sessions || []).find(s => s.study_date === todayDate) || { blocks: [false, false, false, false, false], hours_logged: 0 };
@@ -2851,7 +2855,9 @@ async function renderPyqHub() {
             </div>
             <div class="row" style="justify-content:center">
               <button class="btn" onclick="openPaperReader(${paperDetail.paper.id})">📖 Open Full-Screen Paper Reader${savedPg > 1 ? ` (Resume p.${savedPg})` : ''}</button>
-              <button class="btn g" onclick="pyqViewerMode='key';renderPyqHub()">View ${paperDetail.questions.length} Linked Questions & Keys</button>
+              ${paperDetail.questions.length
+                ? `<button class="btn g" onclick="pyqViewerMode='key';renderPyqHub()">View ${paperDetail.questions.length} Linked Questions & Keys</button>`
+                : `<button class="btn g" onclick="navigate('question-bank')">Browse PYQ Question Bank →</button>`}
             </div>
           </div>
         ` : '<div class="mu">No PDF stored yet.</div>')}

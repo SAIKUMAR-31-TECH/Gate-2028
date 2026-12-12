@@ -512,7 +512,7 @@ function createApp(options = {}) {
       const pathname = decodeURIComponent(urlObj.pathname);
       const method = req.method.toUpperCase();
 
-      // Serve uploaded files safely (with path traversal prevention)
+      // Serve uploaded files safely (with on-demand official GATE paper caching if not yet downloaded locally)
       if (pathname.startsWith('/uploads/') && method === 'GET') {
         const rel = pathname.slice('/uploads/'.length);
         const target = path.resolve(uploadsDir, rel);
@@ -520,6 +520,26 @@ function createApp(options = {}) {
           return sendJson(res, 403, { error: 'Forbidden path' });
         }
         const dl = urlObj.searchParams.get('download') === '1' ? path.basename(target) : null;
+        if (!fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+          const paperFileMatch = /^papers\/(\d{4}_CS\d?\.pdf)$/i.exec(rel.replace(/\\/g, '/'));
+          if (paperFileMatch) {
+            const pdfFile = paperFileMatch[1];
+            const rawUrl = `https://raw.githubusercontent.com/Vikram2005-byte/gate-cs-previous-year-papers/main/${pdfFile}`;
+            try {
+              const r = await fetch(rawUrl);
+              if (r.ok) {
+                const buf = Buffer.from(await r.arrayBuffer());
+                if (buf.length > 100 && buf.slice(0, 5).toString('utf8') === '%PDF-') {
+                  fs.mkdirSync(path.dirname(target), { recursive: true });
+                  fs.writeFileSync(target, buf);
+                }
+              }
+            } catch {}
+          }
+        }
+        if (target.toLowerCase().endsWith('.pdf') && !dl && fs.existsSync(target) && !fs.statSync(target).isDirectory()) {
+          return servePdfStreamWithRange(req, res, target, null);
+        }
         return serveStatic(res, target, dl);
       }
 
@@ -581,8 +601,41 @@ function createApp(options = {}) {
           return sendJson(res, 400, { error: 'Username/email and password are required.' });
         }
         const user = db.prepare('SELECT * FROM users WHERE username = ? OR email = ?').get(login, login.toLowerCase());
-        if (!user || !verifyPassword(password, user.password_hash)) {
-          return sendJson(res, 401, { error: 'Invalid credentials.' });
+        if (!user) {
+          const msg = process.env.VERCEL
+            ? 'Account not found on this temporary serverless instance (Vercel /tmp storage resets when idle). Please click "Register" to create a workspace or use "Continue as Demo Student".'
+            : 'No account found with that username or email. Please check your spelling or click Register.';
+          return sendJson(res, 401, { error: msg });
+        }
+        if (!verifyPassword(password, user.password_hash)) {
+          return sendJson(res, 401, { error: 'Incorrect password. Please try again.' });
+        }
+        const sess = createSession(db, user.id);
+        setAuthCookie(res, sess.token);
+        return sendJson(res, 200, {
+          token: sess.token,
+          user: {
+            id: user.id,
+            username: user.username,
+            email: user.email,
+            role: user.role,
+            full_name: user.full_name,
+            preferences: safeJsonParse(user.preferences_json, {}),
+            created_at: user.created_at
+          }
+        });
+      }
+
+      if (pathname === '/api/auth/demo' && method === 'POST') {
+        let user = db.prepare('SELECT * FROM users WHERE username = ?').get('student_demo');
+        if (!user) {
+          const resDemo = db.prepare(`
+            INSERT OR IGNORE INTO users (username, email, password_hash, role, full_name)
+            VALUES (?, ?, ?, 'student', ?)
+          `).run('student_demo', 'demo@gateprep.local', hashPassword('Student@2028'), 'GATE 2028 Student');
+          user = db.prepare('SELECT * FROM users WHERE username = ?').get('student_demo');
+          if (user) db.prepare('INSERT OR IGNORE INTO study_plans (user_id) VALUES (?)').run(user.id);
+          void resDemo;
         }
         const sess = createSession(db, user.id);
         setAuthCookie(res, sess.token);
@@ -1815,6 +1868,36 @@ function createApp(options = {}) {
 
       // ================= QUESTION PAPERS (PYQ HUB) =================
       if (pathname === '/api/papers' && method === 'GET') {
+        const cntPapers = db.prepare('SELECT COUNT(*) AS c FROM question_papers').get().c;
+        if (cntPapers === 0) {
+          const officialPaperFiles = [
+            '2026_CS1.pdf', '2026_CS2.pdf', '2025_CS1.pdf', '2025_CS2.pdf',
+            '2024_CS1.pdf', '2024_CS2.pdf', '2023_CS.pdf', '2022_CS.pdf',
+            '2021_CS.pdf', '2020_CS.pdf', '2019_CS.pdf', '2018_CS.pdf',
+            '2017_CS1.pdf', '2017_CS2.pdf', '2016_CS.pdf', '2015_CS.pdf',
+            '2014_CS.pdf', '2013_CS.pdf', '2012_CS.pdf', '2011_CS.pdf',
+            '2010_CS.pdf', '2009_CS.pdf', '2008_CS.pdf', '2007_CS.pdf'
+          ];
+          const adminRow = db.prepare("SELECT id FROM users WHERE role = 'admin' ORDER BY id LIMIT 1").get();
+          const admId = adminRow ? adminRow.id : null;
+          const insCatalogPaper = db.prepare(`
+            INSERT OR IGNORE INTO question_papers (
+              year, paper_code, session_set, title, source_url, pdf_path,
+              verification_status, original_repo, original_file_path, licence, redistribution_allowed, created_by
+            ) VALUES (?, 'CS', ?, ?, ?, ?, 'Pending Verification', 'Vikram2005-byte/gate-cs-previous-year-papers', ?, 'Public IIT/IISc GATE Question Papers', 0, ?)
+          `);
+          for (const f of officialPaperFiles) {
+            const pm = /^(\d{4})_CS(\d?)\.pdf$/i.exec(f);
+            if (!pm) continue;
+            const y = Number(pm[1]);
+            const sess = pm[2] ? `Set ${pm[2]}` : 'Single';
+            insCatalogPaper.run(
+              y, sess, `GATE CS ${y} (${sess})`,
+              `https://github.com/Vikram2005-byte/gate-cs-previous-year-papers/blob/main/${f}`,
+              `/uploads/papers/${f}`, f, admId
+            );
+          }
+        }
         const year = urlObj.searchParams.get('year');
         const status = urlObj.searchParams.get('status');
         let sql = `
