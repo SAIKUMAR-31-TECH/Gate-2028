@@ -12,10 +12,21 @@ const {
   hashPassword,
   verifyPassword,
   createSession,
+  getTokenFromReq,
   getSessionUser,
   setAuthCookie,
   clearAuthCookie
 } = require('./auth');
+const {
+  getMongoConfig,
+  getMongoDb,
+  mongoRegisterUser,
+  mongoLoginUser,
+  mongoDemoLogin,
+  mongoGetSessionUser,
+  mongoLogout,
+  mongoUpdatePreferences
+} = require('./mongo_auth');
 const { parseMultipart } = require('./multipart');
 const { buildReadingMaterialPdfBuffer } = require('./pdf_gen');
 
@@ -398,14 +409,19 @@ function resolveWritableUploadsDir(customDir) {
 function createApp(options = {}) {
   const db = openDatabase(options.dbPath);
   seedDatabase(db);
+  const mongoConfig = getMongoConfig(options);
 
   const candidatePublic = options.publicDir || path.join(__dirname, 'public');
   const publicDir = fs.existsSync(candidatePublic) ? candidatePublic : path.join(process.cwd(), 'public');
   const uploadsDir = resolveWritableUploadsDir(options.uploadsDir);
   fs.mkdirSync(uploadsDir, { recursive: true });
 
+  function getReqUser(req) {
+    return req._resolvedUser !== undefined ? req._resolvedUser : getSessionUser(db, req);
+  }
+
   function requireUser(req, res) {
-    const user = getSessionUser(db, req);
+    const user = getReqUser(req);
     if (!user) {
       sendJson(res, 401, { error: 'Authentication required. Please sign in.' });
       return null;
@@ -512,6 +528,21 @@ function createApp(options = {}) {
       const pathname = decodeURIComponent(urlObj.pathname);
       const method = req.method.toUpperCase();
 
+      if (pathname.startsWith('/api/') && !['/api/auth/login', '/api/auth/register', '/api/auth/demo', '/api/auth/status'].includes(pathname)) {
+        let resolvedUser = null;
+        if (mongoConfig) {
+          try {
+            resolvedUser = await mongoGetSessionUser(mongoConfig, db, req);
+          } catch {
+            resolvedUser = null;
+          }
+        }
+        if (!resolvedUser) {
+          resolvedUser = getSessionUser(db, req);
+        }
+        req._resolvedUser = resolvedUser;
+      }
+
       // Serve uploaded files safely (with on-demand official GATE paper caching if not yet downloaded locally)
       if (pathname.startsWith('/uploads/') && method === 'GET') {
         const rel = pathname.slice('/uploads/'.length);
@@ -576,6 +607,12 @@ function createApp(options = {}) {
           return sendJson(res, 400, { error: 'Password must be at least 6 characters.' });
         }
 
+        if (mongoConfig) {
+          const out = await mongoRegisterUser(mongoConfig, db, { username, email, password, fullName });
+          setAuthCookie(res, out.token);
+          return sendJson(res, 201, { user: out.user, token: out.token, auth_backend: 'mongodb' });
+        }
+
         const exists = db.prepare('SELECT id FROM users WHERE username = ? OR email = ?').get(username, email);
         if (exists) {
           return sendJson(res, 409, { error: 'Username or email is already registered.' });
@@ -590,7 +627,7 @@ function createApp(options = {}) {
         const sess = createSession(db, userId);
         setAuthCookie(res, sess.token);
         const user = db.prepare('SELECT id, username, email, role, full_name, preferences_json, created_at FROM users WHERE id = ?').get(userId);
-        return sendJson(res, 201, { user: { ...user, preferences: safeJsonParse(user.preferences_json, {}) }, token: sess.token });
+        return sendJson(res, 201, { user: { ...user, preferences: safeJsonParse(user.preferences_json, {}) }, token: sess.token, auth_backend: 'sqlite' });
       }
 
       if (pathname === '/api/auth/login' && method === 'POST') {
@@ -599,6 +636,11 @@ function createApp(options = {}) {
         const password = String(body.password || '');
         if (!login || !password) {
           return sendJson(res, 400, { error: 'Username/email and password are required.' });
+        }
+        if (mongoConfig) {
+          const out = await mongoLoginUser(mongoConfig, db, { login, password });
+          setAuthCookie(res, out.token);
+          return sendJson(res, 200, { token: out.token, user: out.user, auth_backend: 'mongodb' });
         }
         const user = db.prepare('SELECT * FROM users WHERE username = ? OR email = ?').get(login, login.toLowerCase());
         if (!user) {
@@ -614,6 +656,7 @@ function createApp(options = {}) {
         setAuthCookie(res, sess.token);
         return sendJson(res, 200, {
           token: sess.token,
+          auth_backend: 'sqlite',
           user: {
             id: user.id,
             username: user.username,
@@ -627,6 +670,11 @@ function createApp(options = {}) {
       }
 
       if (pathname === '/api/auth/demo' && method === 'POST') {
+        if (mongoConfig) {
+          const out = await mongoDemoLogin(mongoConfig, db);
+          setAuthCookie(res, out.token);
+          return sendJson(res, 200, { token: out.token, user: out.user, auth_backend: 'mongodb' });
+        }
         let user = db.prepare('SELECT * FROM users WHERE username = ?').get('student_demo');
         if (!user) {
           const resDemo = db.prepare(`
@@ -641,6 +689,7 @@ function createApp(options = {}) {
         setAuthCookie(res, sess.token);
         return sendJson(res, 200, {
           token: sess.token,
+          auth_backend: 'sqlite',
           user: {
             id: user.id,
             username: user.username,
@@ -654,19 +703,45 @@ function createApp(options = {}) {
       }
 
       if (pathname === '/api/auth/logout' && method === 'POST') {
-        const user = getSessionUser(db, req);
-        if (user && user.token) {
-          db.prepare('DELETE FROM sessions WHERE token = ?').run(user.token);
+        const tok = getTokenFromReq(req);
+        const user = getReqUser(req);
+        const tokenToClear = (user && user.token) || tok;
+        if (tokenToClear) {
+          db.prepare('DELETE FROM sessions WHERE token = ?').run(tokenToClear);
+          if (mongoConfig) {
+            try { await mongoLogout(mongoConfig, tokenToClear); } catch {}
+          }
         }
         clearAuthCookie(res);
         return sendJson(res, 200, { ok: true });
       }
 
+      if (pathname === '/api/auth/status' && method === 'GET') {
+        let mongoOk = false;
+        let mongoError = null;
+        if (mongoConfig) {
+          try {
+            const mdb = await getMongoDb(mongoConfig);
+            await mdb.command({ ping: 1 });
+            mongoOk = true;
+          } catch (e) {
+            mongoError = e && e.message ? e.message : String(e);
+          }
+        }
+        return sendJson(res, 200, {
+          auth_backend: mongoConfig ? 'mongodb' : 'sqlite',
+          mongo_configured: Boolean(mongoConfig),
+          mongo_connected: mongoOk,
+          mongo_db: mongoConfig ? mongoConfig.dbName : null,
+          mongo_error: mongoError
+        });
+      }
+
       if (pathname === '/api/auth/me' && method === 'GET') {
-        const user = getSessionUser(db, req);
-        if (!user) return sendJson(res, 200, { user: null });
+        const user = getReqUser(req);
+        if (!user) return sendJson(res, 200, { user: null, auth_backend: mongoConfig ? 'mongodb' : 'sqlite' });
         const { token, ...safeUser } = user;
-        return sendJson(res, 200, { user: safeUser });
+        return sendJson(res, 200, { user: safeUser, auth_backend: mongoConfig ? 'mongodb' : 'sqlite' });
       }
 
       if (pathname === '/api/auth/preferences' && method === 'PATCH') {
@@ -676,6 +751,9 @@ function createApp(options = {}) {
         const fullName = body.full_name !== undefined ? String(body.full_name).trim() : user.full_name;
         db.prepare('UPDATE users SET preferences_json = ?, full_name = ? WHERE id = ?')
           .run(JSON.stringify(nextPrefs), fullName, user.id);
+        if (mongoConfig) {
+          try { await mongoUpdatePreferences(mongoConfig, user, nextPrefs); } catch {}
+        }
         return sendJson(res, 200, { preferences: nextPrefs, full_name: fullName });
       }
 
@@ -760,7 +838,7 @@ function createApp(options = {}) {
 
       // ================= SYLLABUS & TOPICS =================
       if (pathname === '/api/syllabus' && method === 'GET') {
-        const user = getSessionUser(db, req);
+        const user = getReqUser(req);
         const subjects = db.prepare('SELECT * FROM subjects ORDER BY order_idx, id').all();
         const units = db.prepare('SELECT * FROM units ORDER BY order_idx, id').all();
         const topics = db.prepare('SELECT * FROM topics ORDER BY order_idx, id').all();
@@ -923,7 +1001,7 @@ function createApp(options = {}) {
       const subjWsMatch = /^\/api\/subjects\/(\d+)\/workspace$/.exec(pathname);
       if (subjWsMatch && method === 'GET') {
         const subjectId = Number(subjWsMatch[1]);
-        const user = getSessionUser(db, req);
+        const user = getReqUser(req);
         const subj = db.prepare('SELECT * FROM subjects WHERE id = ?').get(subjectId);
         if (!subj) return sendJson(res, 404, { error: 'Subject not found' });
 
@@ -1209,7 +1287,7 @@ function createApp(options = {}) {
       const topicTeachMatch = /^\/api\/topics\/(\d+)\/teach$/.exec(pathname);
       if (topicTeachMatch && method === 'GET') {
         const topicId = Number(topicTeachMatch[1]);
-        const user = getSessionUser(db, req);
+        const user = getReqUser(req);
         const topic = db.prepare(`
           SELECT t.*, s.name AS subject_name, s.code AS subject_code, u.name AS unit_name
           FROM topics t
@@ -1516,7 +1594,7 @@ function createApp(options = {}) {
       const topicCheckMatch = /^\/api\/topics\/(\d+)\/check-answer$/.exec(pathname);
       if (topicCheckMatch && method === 'POST') {
         const topicId = Number(topicCheckMatch[1]);
-        const user = getSessionUser(db, req);
+        const user = getReqUser(req);
         const body = await readJson(req);
         const qId = Number(body.question_id);
         const revealOnly = !!body.reveal;
@@ -2227,7 +2305,7 @@ function createApp(options = {}) {
       const qDetailMatch = /^\/api\/questions\/(\d+)$/.exec(pathname);
       if (qDetailMatch && method === 'GET') {
         const qId = Number(qDetailMatch[1]);
-        const user = getSessionUser(db, req);
+        const user = getReqUser(req);
         const qRow = db.prepare(`
           SELECT q.*, s.name AS subject_name, u.name AS unit_name, t.name AS topic_name
           FROM questions q
@@ -2584,7 +2662,7 @@ function createApp(options = {}) {
 
       // ================= VIDEO LECTURES =================
       if (pathname === '/api/videos' && method === 'GET') {
-        const user = getSessionUser(db, req);
+        const user = getReqUser(req);
         const videos = db.prepare(`
           SELECT v.*, s.name AS subject_name, t.name AS topic_name
           FROM videos v
@@ -2719,7 +2797,7 @@ function createApp(options = {}) {
       }
 
       if (pathname === '/api/resources' && method === 'GET') {
-        const user = getSessionUser(db, req);
+        const user = getReqUser(req);
         const resources = db.prepare(`
           SELECT r.*, s.name AS subject_name, t.name AS topic_name
           FROM uploaded_resources r
@@ -3147,7 +3225,7 @@ function createApp(options = {}) {
       }
 
       if (pathname === '/api/formulas' && method === 'GET') {
-        const user = getSessionUser(db, req);
+        const user = getReqUser(req);
         const rows = db.prepare(`
           SELECT f.*, s.name AS subject_name, t.name AS topic_name
           FROM formulas f
@@ -3185,7 +3263,7 @@ function createApp(options = {}) {
       }
 
       if (pathname === '/api/concepts' && method === 'GET') {
-        const user = getSessionUser(db, req);
+        const user = getReqUser(req);
         const rows = db.prepare(`
           SELECT c.*, s.name AS subject_name, t.name AS topic_name
           FROM concepts c
@@ -3723,7 +3801,7 @@ function createApp(options = {}) {
         const q = (urlObj.searchParams.get('q') || '').trim().toLowerCase();
         if (!q) return sendJson(res, 200, { results: {} });
         const like = `%${q}%`;
-        const user = getSessionUser(db, req);
+        const user = getReqUser(req);
 
         const topics = db.prepare(`
           SELECT t.id, t.name, t.description, s.name AS subject_name

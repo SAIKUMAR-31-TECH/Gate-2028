@@ -12,12 +12,16 @@ Full-stack Node.js + SQLite learning platform covering all 10 Core Computer Scie
 ```text
 ├── server.js          # HTTP server, REST API endpoints, SPA static & PDF streaming
 ├── db.js              # SQLite schema, automatic column migrations, DB connection
-├── auth.js            # PBKDF2 password hashing and HTTP cookie session management
+├── auth.js            # PBKDF2/scrypt password hashing & HMAC-signed session tokens
+├── mongo_auth.js      # MongoDB Atlas persistent authentication & session store
 ├── seed.js            # Complete 11-subject taxonomy, formulas, lessons, videos & resource seeding
 ├── importer.js        # Optional external GATE CS PYQ & paper repository importer
 ├── multipart.js       # Multipart/form-data parser for PDF uploads
 ├── pdf_gen.js         # Built-in topic & subject PDF generator
-├── package.json       # Scripts (`start`, `test`, `import`) and Node engine requirement
+├── api/index.js       # Vercel serverless entrypoint
+├── vercel.json        # Vercel runtime & route rewrites
+├── .env.example       # Template for MONGODB_URI & SESSION_SECRET
+├── package.json       # Scripts (`start`, `test`, `import`) and Node 22.x engine
 ├── curriculum/        # Subject lessons, formula sheets, practice bank & verified topic videos
 ├── public/            # SPA client (`index.html`, `app.js`, `styles.css`, `views_*.js`, `vendor/`)
 └── tests/             # End-to-end API & UI integration test suite (`api.test.js`)
@@ -49,12 +53,23 @@ npm run import
 
 *(You can also trigger this from the Admin CMS inside the web UI.)*
 
+## Authentication & MongoDB Atlas Setup
+
+User registration (`POST /api/auth/register`), sign-in (`POST /api/auth/login`), preferences (`PATCH /api/auth/preferences`), and sessions (`sessions` collection) are backed by **MongoDB Atlas** (`gateprep2028` database) whenever `MONGODB_URI` is configured (and cleanly fall back to SQLite when running offline tests).
+
+1. **Local setup:** Copy `.env.example` to `.env` and set `MONGODB_URI` (ignored by git).
+2. **Vercel / Cloud setup:** Add `MONGODB_URI` (and optionally `MONGODB_DB=gateprep2028` and `SESSION_SECRET`) in **Vercel Project Settings → Environment Variables**.
+3. **MongoDB Atlas Network Access:** Add `0.0.0.0/0` in **MongoDB Atlas → Security → Network Access** so Vercel's dynamic serverless IPs can connect over TLS.
+
 ## Deployment Notes
 
 - **Start command:** `npm start` (`node server.js`)
 - **Node version:** `22.x` (required for built-in `node:sqlite`)
-- **Vercel Deployment (`vercel.json` + `api/index.js`):** Configured automatically for Vercel Serverless (`Node 22.x`, `bodyParser: false`, writable `/tmp` fallback for SQLite & uploads). Note that on Vercel Serverless, `/tmp` storage is ephemeral across cold starts and concurrent instances; for persistent multi-user SQLite storage across restarts, deploy on a persistent-disk host (Render, Railway, Fly.io, or VPS) with `DB_PATH` and `UPLOADS_DIR`.
-- **Environment variables (optional):**
+- **Vercel Deployment (`vercel.json` + `api/index.js`):** Configured automatically for Vercel Serverless (`Node 22.x`, `bodyParser: false`, persistent MongoDB Atlas auth + writable `/tmp` SQLite fallback for local curriculum cache).
+- **Environment variables:**
+  - `MONGODB_URI` — MongoDB Atlas connection string for persistent sign-up, login & sessions
+  - `MONGODB_DB` — Database name (defaults to `gateprep2028`)
+  - `SESSION_SECRET` — Secret key for signing `gp1.` session tokens
   - `PORT` — HTTP listening port (defaults to `3000`)
-  - `DB_PATH` — Custom SQLite database path (e.g., persistent disk `/var/data/gateprep.db`; defaults to `./data/gateprep.db`)
-  - `UPLOADS_DIR` — Custom directory for uploaded/cached PDFs (e.g., `/var/data/uploads`; defaults to `./uploads`)
+  - `DB_PATH` — Custom SQLite database path (defaults to `./data/gateprep.db` or `/tmp/gateprep-2028/gateprep.db` on Vercel)
+  - `UPLOADS_DIR` — Custom directory for uploaded/cached PDFs (defaults to `./uploads` or `/tmp/gateprep-2028/uploads` on Vercel)
