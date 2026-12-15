@@ -433,12 +433,60 @@ function startFocusTimer(mins, label = 'Study') {
 }
 
 /* Auth Modal */
+const CLIENT_FAKE_DOMAINS = new Set([
+  'mailinator.com', 'tempmail.com', 'temp-mail.org', 'guerrillamail.com', '10minutemail.com',
+  'yopmail.com', 'throwawaymail.com', 'fakeinbox.com', 'trashmail.com', 'sharklasers.com',
+  'getnada.com', 'test.com', 'test.in', 'abc.com', 'xyz.com', 'asdf.com', 'asdfgh.com',
+  'qwert.com', 'qwerty.com', 'sample.com', 'fake.com', 'none.com', 'na.com',
+  'noemail.com', 'domain.com', 'email.com', 'example.com', 'example.org', 'example.net',
+  'localhost', 'invalid'
+]);
+const CLIENT_TYPO_DOMAINS = {
+  'gmal.com': 'gmail.com', 'gmial.com': 'gmail.com', 'gamil.com': 'gmail.com', 'gnail.com': 'gmail.com',
+  'gmail.co': 'gmail.com', 'gmail.con': 'gmail.com', 'gmail.cm': 'gmail.com', 'gmail.om': 'gmail.com',
+  'yaho.com': 'yahoo.com', 'yhoo.com': 'yahoo.com', 'yahoo.con': 'yahoo.com',
+  'outlok.com': 'outlook.com', 'outlook.con': 'outlook.com', 'hotmal.com': 'hotmail.com', 'hotmail.con': 'hotmail.com'
+};
+const CLIENT_BLOCKED_TLDS = new Set(['test', 'local', 'localhost', 'invalid', 'example', 'con', 'cmo', 'vom', 'xom', 'cm', 'ocm']);
+
+function validateClientEmail(raw) {
+  const email = String(raw || '').trim().toLowerCase();
+  if (!email || email.length > 254 || /\s/.test(email)) return 'Please enter a valid email address with no spaces.';
+  const parts = email.split('@');
+  if (parts.length !== 2) return 'Email must contain exactly one @ symbol (e.g. name@gmail.com).';
+  const [local, domain] = parts;
+  if (!local || local.length > 64 || local.startsWith('.') || local.endsWith('.') || local.includes('..')) {
+    return 'Invalid email username before @.';
+  }
+  if (!/^[a-z0-9][a-z0-9._+-]*[a-z0-9]$/.test(local) && !/^[a-z0-9]$/.test(local)) {
+    return 'Email contains invalid characters before @.';
+  }
+  if (!domain || !domain.includes('.') || domain.startsWith('.') || domain.endsWith('.') || domain.includes('..')) {
+    return 'Email must include a valid domain and extension after @ (e.g. @gmail.com or @iitg.ac.in).';
+  }
+  const labels = domain.split('.');
+  if (labels.some(l => !l || l.length > 63 || !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(l))) {
+    return 'Invalid domain format after @.';
+  }
+  const tld = labels[labels.length - 1], sld = labels[labels.length - 2];
+  if (!/^[a-z]{2,24}$/.test(tld) || CLIENT_BLOCKED_TLDS.has(tld)) {
+    return `Invalid email extension ".${tld}". Enter a real email address.`;
+  }
+  if (!sld || sld.length < 2) return 'Email domain name is too short or invalid.';
+  if (CLIENT_TYPO_DOMAINS[domain]) return `Did you mean @${CLIENT_TYPO_DOMAINS[domain]}? Check your email spelling.`;
+  if (CLIENT_FAKE_DOMAINS.has(domain)) return 'Placeholder or disposable email domains are not allowed. Use your real email address.';
+  if (/^(.)\1+$/.test(sld) || /^(.)\1+$/.test(local)) return 'Random repeated characters are not allowed. Enter a real email address.';
+  return '';
+}
+
 function toggleAuthPassVisibility() {
   const inp = $('#auth-pass');
+  const inp2 = $('#auth-pass2');
   const btn = $('#auth-pass-toggle');
   if (!inp) return;
   const show = inp.type === 'password';
   inp.type = show ? 'text' : 'password';
+  if (inp2) inp2.type = show ? 'text' : 'password';
   if (btn) btn.textContent = show ? 'Hide' : 'Show';
 }
 
@@ -448,8 +496,8 @@ function showAuthModal(mode = 'login') {
       <div>
         <h2 style="margin:0">${mode === 'login' ? 'Sign In to GATEPrep 2028' : 'Create Your Student Account'}</h2>
         <div class="mu" style="font-size:13px;margin-top:2px">${mode === 'login'
-          ? 'Sign in with your username or email to restore your study plan, notes & test history.'
-          : 'Register to track syllabus progress, save personal notes, bookmarks & timed mock attempts.'}</div>
+          ? 'Sign in with your username or registered email to restore your study plan, notes & test history.'
+          : 'A real email address, valid username & password are required to create your GATEPrep account.'}</div>
       </div>
       <button class="btn g sm" onclick="closeModal()">✕</button>
     </div>
@@ -457,34 +505,39 @@ function showAuthModal(mode = 'login') {
       <button type="button" class="${mode === 'login' ? 'on' : ''}" onclick="showAuthModal('login')">Sign In</button>
       <button type="button" class="${mode === 'register' ? 'on' : ''}" onclick="showAuthModal('register')">Register New Account</button>
     </div>
-    <form onsubmit="submitAuth(event,'${mode}')">
+    <form onsubmit="submitAuth(event,'${mode}')" novalidate>
       ${mode === 'register' ? `
-        <label class="mu" style="display:block;margin-bottom:10px">Full Name
-          <input id="auth-name" required style="width:100%;margin-top:4px" placeholder="e.g. Sai Kumar" autocomplete="name">
+        <label class="mu" style="display:block;margin-bottom:10px">Full Name <span class="bad">*</span>
+          <input id="auth-name" required minlength="2" style="width:100%;margin-top:4px" placeholder="e.g. Sai Kumar" autocomplete="name">
         </label>
-        <label class="mu" style="display:block;margin-bottom:10px">Username (min 3 chars: letters, numbers, _, ., -)
-          <input id="auth-user" required minlength="3" pattern="[A-Za-z0-9_.-]+" style="width:100%;margin-top:4px" placeholder="e.g. saikumar_cs28" autocomplete="username">
+        <label class="mu" style="display:block;margin-bottom:10px">Username <span class="bad">*</span> <span style="font-size:11.5px">(starts with a letter, 3–30 chars)</span>
+          <input id="auth-user" required minlength="3" maxlength="30" style="width:100%;margin-top:4px" placeholder="e.g. saikumar_cs28" autocomplete="username">
         </label>
-        <label class="mu" style="display:block;margin-bottom:10px">Email Address
-          <input id="auth-email" type="email" required style="width:100%;margin-top:4px" placeholder="you@example.com" autocomplete="email">
+        <label class="mu" style="display:block;margin-bottom:10px">Valid Email Address <span class="bad">*</span> <span style="font-size:11.5px">(exact personal or college email required)</span>
+          <input id="auth-email" type="email" required style="width:100%;margin-top:4px" placeholder="e.g. yourname@gmail.com" autocomplete="email">
         </label>
       ` : `
-        <label class="mu" style="display:block;margin-bottom:10px">Username or Email
+        <label class="mu" style="display:block;margin-bottom:10px">Username or Registered Email <span class="bad">*</span>
           <input id="auth-login" required style="width:100%;margin-top:4px" placeholder="Enter your username or email" autocomplete="username">
         </label>
       `}
-      <label class="mu" style="display:block;margin-bottom:10px">Password (minimum 6 characters)
+      <label class="mu" style="display:block;margin-bottom:10px">Password <span class="bad">*</span> <span style="font-size:11.5px">(minimum 6 characters)</span>
         <div class="row" style="gap:6px;margin-top:4px;flex-wrap:nowrap">
           <input id="auth-pass" type="password" required minlength="6" style="flex:1" placeholder="Enter password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}">
           <button id="auth-pass-toggle" type="button" class="btn g sm" onclick="toggleAuthPassVisibility()">Show</button>
         </div>
       </label>
+      ${mode === 'register' ? `
+        <label class="mu" style="display:block;margin-bottom:10px">Confirm Password <span class="bad">*</span>
+          <input id="auth-pass2" type="password" required minlength="6" style="width:100%;margin-top:4px" placeholder="Re-enter password" autocomplete="new-password">
+        </label>
+      ` : ''}
       <div id="auth-err" class="bad" style="font-size:13px;margin:8px 0;line-height:1.5"></div>
-      <button id="auth-submit-btn" class="btn" type="submit" style="width:100%;margin-top:6px">${mode === 'login' ? 'Sign In →' : 'Create Account & Sign In →'}</button>
+      <button id="auth-submit-btn" class="btn" type="submit" style="width:100%;margin-top:6px">${mode === 'login' ? 'Sign In →' : 'Verify Email & Create Account →'}</button>
     </form>
     <div style="margin-top:14px;padding-top:12px;border-top:1px solid var(--bd)">
       <div class="between" style="gap:10px">
-        <span class="mu" style="font-size:12.5px">Want to start preparing right away without creating an account?</span>
+        <span class="mu" style="font-size:12.5px">Just exploring without registering?</span>
         <button type="button" class="btn g sm" onclick="loginDemoStudent()">Quick Demo Sign In</button>
       </div>
     </div>
@@ -514,6 +567,47 @@ async function submitAuth(e, mode) {
   const errEl = $('#auth-err');
   const btn = $('#auth-submit-btn');
   errEl.textContent = '';
+
+  const password = $('#auth-pass').value;
+  if (mode === 'register') {
+    const fullName = $('#auth-name').value.trim();
+    const username = $('#auth-user').value.trim();
+    const email = $('#auth-email').value.trim();
+    const pass2 = $('#auth-pass2') ? $('#auth-pass2').value : password;
+
+    if (!fullName || fullName.replace(/[^a-zA-Z]/g, '').length < 2) {
+      errEl.textContent = 'Please enter your full name (at least 2 alphabetic letters).';
+      return;
+    }
+    if (username.length < 3 || username.length > 30 || !/^[a-zA-Z][a-zA-Z0-9_.-]{2,29}$/.test(username) || /\.\.|__/.test(username)) {
+      errEl.textContent = 'Username must start with a letter and be 3–30 characters (letters, numbers, _, ., -).';
+      return;
+    }
+    const emailErr = validateClientEmail(email);
+    if (emailErr) {
+      errEl.textContent = emailErr;
+      return;
+    }
+    if (password.length < 6) {
+      errEl.textContent = 'Password must be at least 6 characters.';
+      return;
+    }
+    if (/^(.)\1+$/.test(password)) {
+      errEl.textContent = 'Password cannot be a single repeated character.';
+      return;
+    }
+    if (password !== pass2) {
+      errEl.textContent = 'Passwords do not match. Please re-enter carefully.';
+      return;
+    }
+  } else {
+    const login = $('#auth-login').value.trim();
+    if (!login || !password) {
+      errEl.textContent = 'Please enter both your username/email and password.';
+      return;
+    }
+  }
+
   if (btn) btn.disabled = true;
   try {
     let data;
@@ -523,14 +617,14 @@ async function submitAuth(e, mode) {
         body: {
           full_name: $('#auth-name').value.trim(),
           username: $('#auth-user').value.trim(),
-          email: $('#auth-email').value.trim(),
-          password: $('#auth-pass').value
+          email: $('#auth-email').value.trim().toLowerCase(),
+          password
         }
       });
     } else {
       data = await api('/api/auth/login', {
         method: 'POST',
-        body: { login: $('#auth-login').value.trim(), password: $('#auth-pass').value }
+        body: { login: $('#auth-login').value.trim(), password }
       });
     }
     if (data.token && typeof localStorage !== 'undefined') {

@@ -15,7 +15,8 @@ const {
   getTokenFromReq,
   getSessionUser,
   setAuthCookie,
-  clearAuthCookie
+  clearAuthCookie,
+  validateRegistrationPayload
 } = require('./auth');
 const {
   getMongoConfig,
@@ -592,20 +593,14 @@ function createApp(options = {}) {
       // ================= AUTH ROUTES =================
       if (pathname === '/api/auth/register' && method === 'POST') {
         const body = await readJson(req);
-        const username = String(body.username || '').trim();
-        const email = String(body.email || '').trim().toLowerCase();
-        const password = String(body.password || '');
-        const fullName = String(body.full_name || username).trim();
-
-        if (username.length < 3 || !/^[a-zA-Z0-9_.-]+$/.test(username)) {
-          return sendJson(res, 400, { error: 'Username must be at least 3 characters (letters, numbers, _, ., -).' });
+        const validation = await validateRegistrationPayload(body, {
+          allowExampleDomain: Boolean(options.dbPath),
+          checkDnsMx: !options.dbPath
+        });
+        if (!validation.ok) {
+          return sendJson(res, 400, { error: validation.error });
         }
-        if (!email.includes('@')) {
-          return sendJson(res, 400, { error: 'Please enter a valid email address.' });
-        }
-        if (password.length < 6) {
-          return sendJson(res, 400, { error: 'Password must be at least 6 characters.' });
-        }
+        const { username, email, password, fullName } = validation;
 
         if (mongoConfig) {
           const out = await mongoRegisterUser(mongoConfig, db, { username, email, password, fullName });
