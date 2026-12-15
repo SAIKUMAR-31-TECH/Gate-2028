@@ -54,18 +54,26 @@ test('1. Syllabus seeded with 10 Core CS subjects + General Aptitude and provisi
   assert.ok(r.data.total_topics >= 50);
 });
 
-test('2. Auth registration, login, strict email rejection, and RBAC enforcement', async () => {
+test('2. Auth registration, login, strict email & strong password rejection, and RBAC enforcement', async () => {
   for (const badEmail of ['randomletters@', 'abc@xyz', 'a@b.c', 'user@gmal.com', 'user@mailinator.com', '123@123.123']) {
     const bad = await req('/api/auth/register', {
       method: 'POST',
-      body: { username: 'baduser', email: badEmail, password: 'password123', full_name: 'Bad Email' }
+      body: { username: 'baduser', email: badEmail, password: 'Password@123', full_name: 'Bad Email' }
     });
     assert.equal(bad.status, 400, `Should reject invalid email "${badEmail}"`);
   }
 
+  for (const weakPass of ['abc@1', 'password123', 'Password@', '12345678@', 'Pass word@1']) {
+    const weak = await req('/api/auth/register', {
+      method: 'POST',
+      body: { username: 'weakuser', email: 'weak@example.com', password: weakPass, full_name: 'Weak Pass' }
+    });
+    assert.equal(weak.status, 400, `Should reject weak password "${weakPass}"`);
+  }
+
   const reg = await req('/api/auth/register', {
     method: 'POST',
-    body: { username: 'student1', email: 's1@example.com', password: 'password123', full_name: 'Student One' }
+    body: { username: 'student1', email: 's1@example.com', password: 'Password@123', full_name: 'Student One' }
   });
   assert.equal(reg.status, 201);
   assert.equal(reg.data.user.role, 'student');

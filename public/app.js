@@ -536,8 +536,8 @@ function showAuthModal(mode = 'login') {
         <label class="mu" style="display:block;margin-bottom:10px">Full Name <span class="bad">*</span>
           <input id="auth-name" required minlength="2" style="width:100%;margin-top:4px" placeholder="e.g. Sai Kumar" autocomplete="name">
         </label>
-        <label class="mu" style="display:block;margin-bottom:10px">Username <span class="bad">*</span> <span style="font-size:11.5px">(starts with a letter, 3–30 chars)</span>
-          <input id="auth-user" required minlength="3" maxlength="30" style="width:100%;margin-top:4px" placeholder="e.g. saikumar_cs28" autocomplete="username">
+        <label class="mu" style="display:block;margin-bottom:10px">Username <span class="bad">*</span> <span style="font-size:11.5px">(short handle, 3–30 chars, no @)</span>
+          <input id="auth-user" required minlength="3" maxlength="30" style="width:100%;margin-top:4px" placeholder="e.g. saikumar_cs28" autocomplete="off">
         </label>
         <label class="mu" style="display:block;margin-bottom:10px">Valid Email Address <span class="bad">*</span> <span style="font-size:11.5px">(exact personal or college email required)</span>
           <input id="auth-email" type="email" required style="width:100%;margin-top:4px" placeholder="e.g. yourname@gmail.com" autocomplete="email">
@@ -547,15 +547,15 @@ function showAuthModal(mode = 'login') {
           <input id="auth-login" required style="width:100%;margin-top:4px" placeholder="Enter your username or email" autocomplete="username">
         </label>
       `}
-      <label class="mu" style="display:block;margin-bottom:10px">Password <span class="bad">*</span> <span style="font-size:11.5px">(minimum 6 characters)</span>
+      <label class="mu" style="display:block;margin-bottom:10px">Password <span class="bad">*</span> <span style="font-size:11.5px">${mode === 'register' ? '(min 8 chars: letters + numbers + symbol like @, /, !, #)' : '(enter your account password)'}</span>
         <div class="row" style="gap:6px;margin-top:4px;flex-wrap:nowrap">
-          <input id="auth-pass" type="password" required minlength="6" style="flex:1" placeholder="Enter password" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}">
+          <input id="auth-pass" type="password" required minlength="${mode === 'register' ? '8' : '6'}" style="flex:1" placeholder="${mode === 'register' ? 'e.g. Gate@2028/cs' : 'Enter password'}" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}">
           <button id="auth-pass-toggle" type="button" class="btn g sm" onclick="toggleAuthPassVisibility()">Show</button>
         </div>
       </label>
       ${mode === 'register' ? `
         <label class="mu" style="display:block;margin-bottom:10px">Confirm Password <span class="bad">*</span>
-          <input id="auth-pass2" type="password" required minlength="6" style="width:100%;margin-top:4px" placeholder="Re-enter password" autocomplete="new-password">
+          <input id="auth-pass2" type="password" required minlength="8" style="width:100%;margin-top:4px" placeholder="Re-enter password" autocomplete="new-password">
         </label>
       ` : ''}
       <div id="auth-err" class="bad" style="font-size:13px;margin:8px 0;line-height:1.5"></div>
@@ -605,6 +605,10 @@ async function submitAuth(e, mode) {
       errEl.textContent = 'Please enter your full name (at least 2 alphabetic letters).';
       return;
     }
+    if (username.includes('@')) {
+      errEl.textContent = 'Username cannot contain @. Enter a short handle (e.g. yogeshwari09) here, and put your email in Valid Email Address below.';
+      return;
+    }
     if (username.length < 3 || username.length > 30 || !/^[a-zA-Z][a-zA-Z0-9_.-]{2,29}$/.test(username) || /\.\.|__/.test(username)) {
       errEl.textContent = 'Username must start with a letter and be 3–30 characters (letters, numbers, _, ., -).';
       return;
@@ -614,12 +618,24 @@ async function submitAuth(e, mode) {
       errEl.textContent = emailErr;
       return;
     }
-    if (password.length < 6) {
-      errEl.textContent = 'Password must be at least 6 characters.';
+    if (password.length < 8 || password.length > 128) {
+      errEl.textContent = 'Password must be at least 8 characters long.';
+      return;
+    }
+    if (/\s/.test(password)) {
+      errEl.textContent = 'Password cannot contain spaces.';
+      return;
+    }
+    if (!/[a-zA-Z]/.test(password) || !/[0-9]/.test(password) || !/[^a-zA-Z0-9\s]/.test(password)) {
+      errEl.textContent = 'Password must include letters, numbers, and at least one symbol (such as @, /, !, #, $, %, &).';
       return;
     }
     if (/^(.)\1+$/.test(password)) {
       errEl.textContent = 'Password cannot be a single repeated character.';
+      return;
+    }
+    if (password.toLowerCase() === username.toLowerCase() || password.toLowerCase() === email.toLowerCase()) {
+      errEl.textContent = 'Password cannot be identical to your username or email.';
       return;
     }
     if (password !== pass2) {

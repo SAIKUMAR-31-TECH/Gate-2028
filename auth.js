@@ -121,6 +121,9 @@ async function validateRegistrationPayload(body, opts = {}) {
   if (!fullName || fullName.length < 2 || fullName.replace(/[^a-zA-Z]/g, '').length < 2) {
     return { ok: false, error: 'Please enter your full name (at least 2 alphabetic letters).' };
   }
+  if (username.includes('@')) {
+    return { ok: false, error: 'Username cannot contain @. Enter a short handle (e.g. yogeshwari_cs28) here, and put your email in the Email field.' };
+  }
   if (username.length < 3 || username.length > 30 || !/^[a-zA-Z][a-zA-Z0-9_.-]{2,29}$/.test(username) || /\.\.|__/.test(username)) {
     return { ok: false, error: 'Username must start with a letter and be 3–30 characters (letters, numbers, _, ., -).' };
   }
@@ -128,8 +131,14 @@ async function validateRegistrationPayload(body, opts = {}) {
   if (!emailCheck.ok) {
     return { ok: false, error: emailCheck.error };
   }
-  if (password.length < 6 || password.length > 128) {
-    return { ok: false, error: 'Password must be between 6 and 128 characters.' };
+  if (password.length < 8 || password.length > 128) {
+    return { ok: false, error: 'Password must be at least 8 characters long (up to 128 characters).' };
+  }
+  if (/\s/.test(password)) {
+    return { ok: false, error: 'Password cannot contain spaces.' };
+  }
+  if (!/[a-zA-Z]/.test(password) || !/[0-9]/.test(password) || !/[^a-zA-Z0-9\s]/.test(password)) {
+    return { ok: false, error: 'Password must include letters, numbers, and at least one symbol (such as @, /, !, #, $, %, &).' };
   }
   if (/^(.)\1+$/.test(password)) {
     return { ok: false, error: 'Password cannot be a single repeated character.' };
