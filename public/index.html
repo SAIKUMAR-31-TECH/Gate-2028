@@ -38,6 +38,12 @@
         </div>
         <div class="row" style="gap:8px">
           <span id="global-timer"></span>
+          <div class="zoom-ctl" role="group" aria-label="Screen sizing">
+            <button type="button" onclick="adjustScreenZoom(-10)" title="Decrease screen size">−</button>
+            <button type="button" id="zoom-val-btn" onclick="setScreenZoom(80)" title="Reset screen size to 80% default">80%</button>
+            <button type="button" onclick="adjustScreenZoom(10)" title="Increase screen size">+</button>
+            <button type="button" id="zoom-max-btn" onclick="toggleMaxScreenZoom()" title="Toggle 100% maximized / 80% default">Max</button>
+          </div>
           <button class="icon-btn" id="theme-btn" onclick="toggleTheme()" title="Switch theme">🌓 Auto</button>
           <span id="top-auth"></span>
         </div>

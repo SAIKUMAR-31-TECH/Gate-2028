@@ -262,7 +262,33 @@ async function api(url, opts = {}) {
   return data;
 }
 
-/* Theme */
+/* Theme & Screen Sizing (Default 80%) */
+const DEFAULT_SCREEN_ZOOM = 80;
+function getScreenZoom() {
+  const raw = Number(localStorage.getItem('gate26_zoom'));
+  if (!Number.isFinite(raw) || raw < 60 || raw > 120) return DEFAULT_SCREEN_ZOOM;
+  return Math.round(raw);
+}
+function applyScreenZoom() {
+  const z = getScreenZoom();
+  document.documentElement.style.setProperty('--ui-zoom', String(z / 100));
+  const lbl = $('#zoom-val-btn');
+  if (lbl) lbl.textContent = `${z}%`;
+  const maxBtn = $('#zoom-max-btn');
+  if (maxBtn) maxBtn.textContent = z >= 100 ? '80%' : 'Max';
+}
+function setScreenZoom(pctVal) {
+  const clamped = Math.max(60, Math.min(120, Math.round(Number(pctVal) || DEFAULT_SCREEN_ZOOM)));
+  localStorage.setItem('gate26_zoom', String(clamped));
+  applyScreenZoom();
+}
+function adjustScreenZoom(delta) {
+  setScreenZoom(getScreenZoom() + delta);
+}
+function toggleMaxScreenZoom() {
+  setScreenZoom(getScreenZoom() >= 100 ? 80 : 100);
+}
+
 function applyTheme() {
   const t = localStorage.getItem('gate26_theme') || 'light';
   document.documentElement.setAttribute('data-theme', t);
@@ -860,6 +886,7 @@ window.addEventListener('popstate', () => {
 });
 
 async function bootApp() {
+  applyScreenZoom();
   applyTheme();
   try {
     const me = await api('/api/auth/me');

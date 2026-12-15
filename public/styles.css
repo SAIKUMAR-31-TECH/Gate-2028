@@ -1,4 +1,5 @@
 :root {
+  --ui-zoom: 0.8;
   --font-sans: "Inter", "Segoe UI Variable Text", "Segoe UI", -apple-system, BlinkMacSystemFont, Roboto, "Helvetica Neue", Arial, sans-serif;
   --font-mono: "JetBrains Mono", "Cascadia Code", Consolas, ui-monospace, SFMono-Regular, Menlo, monospace;
   --bg: #f5f7fb;
@@ -52,6 +53,7 @@
 html {
   font-family: var(--font-sans);
   -webkit-text-size-adjust: 100%;
+  zoom: var(--ui-zoom, 0.8);
 }
 body {
   margin: 0;
@@ -83,7 +85,7 @@ p code, li code, td code, .md-li code, .reading-doc-card code, .feedback-box cod
   font-weight: 600;
 }
 
-.shell { display: flex; min-height: 100vh; }
+.shell { display: flex; min-height: calc(100vh / var(--ui-zoom, 0.8)); }
 
 /* Clean Slim Stacked-Icon Left Navigation Rail (Matches Reference Video) */
 .sidebar {
@@ -95,7 +97,7 @@ p code, li code, td code, .md-li code, .reading-doc-card code, .feedback-box cod
   flex-direction: column;
   position: sticky;
   top: 0;
-  height: 100vh;
+  height: calc(100vh / var(--ui-zoom, 0.8));
   z-index: 30;
 }
 .sb-head {
@@ -185,6 +187,37 @@ p code, li code, td code, .md-li code, .reading-doc-card code, .feedback-box cod
 }
 .search-wrap input:focus { box-shadow: none; }
 .search-ico { font-size: 14px; color: var(--mu); }
+
+.zoom-ctl {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--bd);
+  border-radius: 999px;
+  background: var(--surface-2);
+  overflow: hidden;
+}
+.zoom-ctl button {
+  border: 0;
+  background: transparent;
+  color: var(--tx-2);
+  padding: 6px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  line-height: 1.2;
+}
+.zoom-ctl button:hover {
+  background: var(--ac-soft);
+  color: var(--ac);
+}
+.zoom-ctl #zoom-val-btn {
+  border-left: 1px solid var(--bd);
+  border-right: 1px solid var(--bd);
+  min-width: 46px;
+}
+.zoom-ctl #zoom-max-btn {
+  border-left: 1px solid var(--bd);
+}
 
 .main { max-width: none; width: 100%; margin: 0; padding: 26px 36px 76px; }
 
@@ -396,7 +429,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--ac); width: 17
 }
 .mb {
   background: var(--surface); border: 1px solid var(--bd);
-  border-radius: 16px; padding: 22px; max-width: 580px; width: 100%; max-height: 88vh; overflow-y: auto;
+  border-radius: 16px; padding: 22px; max-width: 580px; width: 100%; max-height: calc(88vh / var(--ui-zoom, 0.8)); overflow-y: auto;
   box-shadow: var(--shadow-lg);
 }
 .toast {
@@ -503,7 +536,7 @@ details.clean[open] > summary { margin-bottom: 12px; }
   border: 1px solid var(--bd);
   border-radius: var(--radius);
   padding: 16px 14px;
-  max-height: calc(100vh - 94px);
+  max-height: calc((100vh / var(--ui-zoom, 0.8)) - 94px);
   overflow-y: auto;
   box-shadow: var(--shadow);
 }
