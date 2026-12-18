@@ -435,12 +435,19 @@ async function renderSettingsAndTools() {
     </div>
     <div class="split">
       <div class="card">
-        <h2>Appearance</h2>
-        <div class="mu" style="margin-bottom:8px">Choose Light, Dark, or follow system preference.</div>
-        <div class="row">
+        <h2>Appearance &amp; Display Size</h2>
+        <div class="mu" style="margin-bottom:8px">Choose Light, Dark, or follow system preference. Default screen size is 80%.</div>
+        <div class="row" style="margin-bottom:14px">
           <button class="btn g sm" onclick="localStorage.setItem('gate26_theme','light');applyTheme()">☀️ Light</button>
           <button class="btn g sm" onclick="localStorage.setItem('gate26_theme','dark');applyTheme()">🌙 Dark</button>
           <button class="btn g sm" onclick="localStorage.setItem('gate26_theme','auto');applyTheme()">🌓 System Auto</button>
+        </div>
+        <div class="mu" style="margin-bottom:6px">Screen Sizing (Current: <b id="settings-zoom-lbl">${typeof getScreenZoom === 'function' ? getScreenZoom() : 80}%</b>)</div>
+        <div class="row">
+          <button class="btn g sm" onclick="adjustScreenZoom(-10);renderSettingsAndTools()">− Decrease</button>
+          <button class="btn g sm" onclick="setScreenZoom(80);renderSettingsAndTools()">80% Default</button>
+          <button class="btn g sm" onclick="setScreenZoom(100);renderSettingsAndTools()">100%</button>
+          <button class="btn g sm" onclick="adjustScreenZoom(10);renderSettingsAndTools()">+ Increase</button>
         </div>
       </div>
 

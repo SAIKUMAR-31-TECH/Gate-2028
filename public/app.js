@@ -272,10 +272,8 @@ function getScreenZoom() {
 function applyScreenZoom() {
   const z = getScreenZoom();
   document.documentElement.style.setProperty('--ui-zoom', String(z / 100));
-  const lbl = $('#zoom-val-btn');
-  if (lbl) lbl.textContent = `${z}%`;
-  const maxBtn = $('#zoom-max-btn');
-  if (maxBtn) maxBtn.textContent = z >= 100 ? '80%' : 'Max';
+  const settingsLbl = $('#settings-zoom-lbl');
+  if (settingsLbl) settingsLbl.textContent = `${z}%`;
 }
 function setScreenZoom(pctVal) {
   const clamped = Math.max(60, Math.min(120, Math.round(Number(pctVal) || DEFAULT_SCREEN_ZOOM)));
