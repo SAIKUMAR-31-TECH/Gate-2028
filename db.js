@@ -6,6 +6,9 @@ const { DatabaseSync } = require('node:sqlite');
 function resolveWritableDbPath(dbPath) {
   if (dbPath) return dbPath;
   if (process.env.DB_PATH) return process.env.DB_PATH;
+  if (process.env.MONGODB_URI && (process.env.VERCEL || process.env.DB_STORAGE === 'memory')) {
+    return ':memory:';
+  }
   if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME || process.env.NOW_REGION) {
     return path.join(os.tmpdir(), 'gateprep-2028', 'gateprep.db');
   }
@@ -21,9 +24,13 @@ function resolveWritableDbPath(dbPath) {
 
 function openDatabase(dbPath) {
   const resolved = resolveWritableDbPath(dbPath);
-  fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  if (resolved !== ':memory:') {
+    fs.mkdirSync(path.dirname(resolved), { recursive: true });
+  }
   const db = new DatabaseSync(resolved);
-  try { db.exec('PRAGMA journal_mode = WAL;'); } catch {}
+  if (resolved !== ':memory:') {
+    try { db.exec('PRAGMA journal_mode = WAL;'); } catch {}
+  }
   db.exec('PRAGMA foreign_keys = ON;');
   initSchema(db);
   return db;

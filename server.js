@@ -28,6 +28,14 @@ const {
   mongoLogout,
   mongoUpdatePreferences
 } = require('./mongo_auth');
+const {
+  hydrateUserWorkspaceFromMongo,
+  flushUserWorkspaceToMongo,
+  saveUploadedFileToMongo,
+  restoreUploadedFileFromMongo,
+  deleteUploadedFileFromMongo,
+  syncCurriculumSnapshotToMongo
+} = require('./mongo_store');
 const { parseMultipart } = require('./multipart');
 const { buildReadingMaterialPdfBuffer } = require('./pdf_gen');
 
@@ -532,8 +540,12 @@ function createApp(options = {}) {
       if (pathname.startsWith('/api/') && !['/api/auth/login', '/api/auth/register', '/api/auth/demo', '/api/auth/status'].includes(pathname)) {
         let resolvedUser = null;
         if (mongoConfig) {
+          syncCurriculumSnapshotToMongo(mongoConfig, db).catch(() => {});
           try {
             resolvedUser = await mongoGetSessionUser(mongoConfig, db, req);
+            if (resolvedUser) {
+              await hydrateUserWorkspaceFromMongo(mongoConfig, db, resolvedUser);
+            }
           } catch {
             resolvedUser = null;
           }
@@ -542,6 +554,24 @@ function createApp(options = {}) {
           resolvedUser = getSessionUser(db, req);
         }
         req._resolvedUser = resolvedUser;
+
+        // Flush any user-activity mutations (notes, test attempts, progress, bookmarks, etc.) directly to MongoDB JSON before completing HTTP response
+        if (mongoConfig && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method) && pathname !== '/api/auth/logout') {
+          const origEnd = res.end.bind(res);
+          let ended = false;
+          res.end = function (chunk, encoding, cb) {
+            if (ended) return res;
+            ended = true;
+            const finish = () => origEnd(chunk, encoding, cb);
+            const u = getReqUser(req);
+            if (u && res.statusCode < 400) {
+              flushUserWorkspaceToMongo(mongoConfig, db, u).then(finish, finish);
+            } else {
+              finish();
+            }
+            return res;
+          };
+        }
       }
 
       // Serve uploaded files safely (with on-demand official GATE paper caching if not yet downloaded locally)
@@ -553,7 +583,14 @@ function createApp(options = {}) {
         }
         const dl = urlObj.searchParams.get('download') === '1' ? path.basename(target) : null;
         if (!fs.existsSync(target) || fs.statSync(target).isDirectory()) {
-          const paperFileMatch = /^papers\/(\d{4}_CS\d?\.pdf)$/i.exec(rel.replace(/\\/g, '/'));
+          const normRel = rel.replace(/\\/g, '/');
+          let restoredFromMongo = false;
+          if (mongoConfig) {
+            try {
+              restoredFromMongo = await restoreUploadedFileFromMongo(mongoConfig, '/uploads/' + normRel, target);
+            } catch {}
+          }
+          const paperFileMatch = !restoredFromMongo ? /^papers\/(\d{4}_CS\d?\.pdf)$/i.exec(normRel) : null;
           if (paperFileMatch) {
             const pdfFile = paperFileMatch[1];
             const rawUrl = `https://raw.githubusercontent.com/Vikram2005-byte/gate-cs-previous-year-papers/main/${pdfFile}`;
@@ -725,6 +762,8 @@ function createApp(options = {}) {
         }
         return sendJson(res, 200, {
           auth_backend: mongoConfig ? 'mongodb' : 'sqlite',
+          workspace_storage: mongoConfig ? 'mongodb_json' : 'sqlite',
+          uploads_storage: mongoConfig ? 'mongodb_binary' : 'filesystem',
           mongo_configured: Boolean(mongoConfig),
           mongo_connected: mongoOk,
           mongo_db: mongoConfig ? mongoConfig.dbName : null,
@@ -3153,6 +3192,18 @@ function createApp(options = {}) {
 
         const safeName = `${Date.now()}_${crypto.randomBytes(4).toString('hex')}_${path.basename(file.filename).replace(/[^a-zA-Z0-9._-]/g, '_')}`;
         fs.writeFileSync(path.join(uploadsDir, safeName), file.data);
+        if (mongoConfig) {
+          try {
+            await saveUploadedFileToMongo(mongoConfig, {
+              filePath: '/uploads/' + safeName,
+              fileName: file.filename,
+              mimeType: file.mimeType,
+              fileSize: file.data.length,
+              usernameLower: user.username.toLowerCase(),
+              buffer: file.data
+            });
+          } catch {}
+        }
 
         const isShared = user.role === 'admin' && fields.is_shared === '1' ? 1 : 0;
         const verStatus = user.role === 'admin' && isShared ? (fields.verification_status || 'Verified Official Source') : 'Pending Verification';
@@ -3176,6 +3227,9 @@ function createApp(options = {}) {
         if (!row) return sendJson(res, 404, { error: 'Resource not found' });
         if (row.user_id !== user.id && user.role !== 'admin') return sendJson(res, 403, { error: 'Not allowed' });
         db.prepare('DELETE FROM uploaded_resources WHERE id = ?').run(rId);
+        if (mongoConfig) {
+          try { await deleteUploadedFileFromMongo(mongoConfig, row.file_path); } catch {}
+        }
         return sendJson(res, 200, { ok: true });
       }
 
