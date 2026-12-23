@@ -63,13 +63,20 @@ test('2. Auth registration, login, strict email & strong password rejection, and
     assert.equal(bad.status, 400, `Should reject invalid email "${badEmail}"`);
   }
 
-  for (const weakPass of ['abc@1', 'password123', 'Password@', '12345678@', 'Pass word@1']) {
+  for (const badPass of ['', '     ', '12345', 'abc@1']) {
     const weak = await req('/api/auth/register', {
       method: 'POST',
-      body: { username: 'weakuser', email: 'weak@example.com', password: weakPass, full_name: 'Weak Pass' }
+      body: { username: 'weakuser', email: 'weak@example.com', password: badPass, full_name: 'Weak Pass' }
     });
-    assert.equal(weak.status, 400, `Should reject weak password "${weakPass}"`);
+    assert.equal(weak.status, 400, `Should reject invalid password "${badPass}"`);
   }
+
+  // Simple 6+ character passwords without forced symbols/digits should succeed smoothly
+  const simpleReg = await req('/api/auth/register', {
+    method: 'POST',
+    body: { username: 'simpleuser', email: 'simple@example.com', password: 'simplepass', full_name: 'Simple Pass' }
+  });
+  assert.equal(simpleReg.status, 201);
 
   const reg = await req('/api/auth/register', {
     method: 'POST',

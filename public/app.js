@@ -545,15 +545,15 @@ function showAuthModal(mode = 'login') {
           <input id="auth-login" required style="width:100%;margin-top:4px" placeholder="Enter your username or email" autocomplete="username">
         </label>
       `}
-      <label class="mu" style="display:block;margin-bottom:10px">Password <span class="bad">*</span> <span style="font-size:11.5px">${mode === 'register' ? '(min 8 chars: letters + numbers + symbol like @, /, !, #)' : '(enter your account password)'}</span>
+      <label class="mu" style="display:block;margin-bottom:10px">Password <span class="bad">*</span> <span style="font-size:11.5px">${mode === 'register' ? '(minimum 6 characters)' : '(enter your account password)'}</span>
         <div class="row" style="gap:6px;margin-top:4px;flex-wrap:nowrap">
-          <input id="auth-pass" type="password" required minlength="${mode === 'register' ? '8' : '6'}" style="flex:1" placeholder="${mode === 'register' ? 'e.g. Gate@2028/cs' : 'Enter password'}" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}">
+          <input id="auth-pass" type="password" required minlength="6" style="flex:1" placeholder="${mode === 'register' ? 'At least 6 characters' : 'Enter password'}" autocomplete="${mode === 'login' ? 'current-password' : 'new-password'}">
           <button id="auth-pass-toggle" type="button" class="btn g sm" onclick="toggleAuthPassVisibility()">Show</button>
         </div>
       </label>
       ${mode === 'register' ? `
         <label class="mu" style="display:block;margin-bottom:10px">Confirm Password <span class="bad">*</span>
-          <input id="auth-pass2" type="password" required minlength="8" style="width:100%;margin-top:4px" placeholder="Re-enter password" autocomplete="new-password">
+          <input id="auth-pass2" type="password" required minlength="6" style="width:100%;margin-top:4px" placeholder="Re-enter password" autocomplete="new-password">
         </label>
       ` : ''}
       <div id="auth-err" class="bad" style="font-size:13px;margin:8px 0;line-height:1.5"></div>
@@ -616,24 +616,12 @@ async function submitAuth(e, mode) {
       errEl.textContent = emailErr;
       return;
     }
-    if (password.length < 8 || password.length > 128) {
-      errEl.textContent = 'Password must be at least 8 characters long.';
+    if (password.length < 6 || password.length > 128) {
+      errEl.textContent = 'Password must be at least 6 characters long.';
       return;
     }
-    if (/\s/.test(password)) {
-      errEl.textContent = 'Password cannot contain spaces.';
-      return;
-    }
-    if (!/[a-zA-Z]/.test(password) || !/[0-9]/.test(password) || !/[^a-zA-Z0-9\s]/.test(password)) {
-      errEl.textContent = 'Password must include letters, numbers, and at least one symbol (such as @, /, !, #, $, %, &).';
-      return;
-    }
-    if (/^(.)\1+$/.test(password)) {
-      errEl.textContent = 'Password cannot be a single repeated character.';
-      return;
-    }
-    if (password.toLowerCase() === username.toLowerCase() || password.toLowerCase() === email.toLowerCase()) {
-      errEl.textContent = 'Password cannot be identical to your username or email.';
+    if (!password.trim()) {
+      errEl.textContent = 'Password cannot be empty or only spaces.';
       return;
     }
     if (password !== pass2) {

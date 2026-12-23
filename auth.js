@@ -131,20 +131,11 @@ async function validateRegistrationPayload(body, opts = {}) {
   if (!emailCheck.ok) {
     return { ok: false, error: emailCheck.error };
   }
-  if (password.length < 8 || password.length > 128) {
-    return { ok: false, error: 'Password must be at least 8 characters long (up to 128 characters).' };
+  if (password.length < 6 || password.length > 128) {
+    return { ok: false, error: 'Password must be at least 6 characters long (up to 128 characters).' };
   }
-  if (/\s/.test(password)) {
-    return { ok: false, error: 'Password cannot contain spaces.' };
-  }
-  if (!/[a-zA-Z]/.test(password) || !/[0-9]/.test(password) || !/[^a-zA-Z0-9\s]/.test(password)) {
-    return { ok: false, error: 'Password must include letters, numbers, and at least one symbol (such as @, /, !, #, $, %, &).' };
-  }
-  if (/^(.)\1+$/.test(password)) {
-    return { ok: false, error: 'Password cannot be a single repeated character.' };
-  }
-  if (password.toLowerCase() === username.toLowerCase() || password.toLowerCase() === emailCheck.email) {
-    return { ok: false, error: 'Password cannot be identical to your username or email.' };
+  if (!password.trim()) {
+    return { ok: false, error: 'Password cannot be empty or only spaces.' };
   }
   return { ok: true, username, email: emailCheck.email, fullName, password };
 }
